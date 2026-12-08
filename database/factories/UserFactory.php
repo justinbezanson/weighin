@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Models\User;
+use App\UnitPreference;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -33,7 +34,22 @@ class UserFactory extends Factory
             'two_factor_secret' => null,
             'two_factor_recovery_codes' => null,
             'two_factor_confirmed_at' => null,
+            'unit_preference' => UnitPreference::Metric,
+            'timezone' => 'UTC',
+            'setup_completed_at' => now(),
         ];
+    }
+
+    /**
+     * Indicate that the user has not completed setup.
+     */
+    public function withoutSetup(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'unit_preference' => null,
+            'timezone' => null,
+            'setup_completed_at' => null,
+        ]);
     }
 
     /**

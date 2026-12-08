@@ -4,6 +4,9 @@ export type User = {
     email: string;
     avatar?: string;
     email_verified_at: string | null;
+    unit_preference: 'metric' | 'imperial' | null;
+    timezone: string | null;
+    setup_completed_at: string | null;
     two_factor_enabled?: boolean;
     created_at: string;
     updated_at: string;
