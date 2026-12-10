@@ -33,6 +33,17 @@ class MeasurementTypeFactory extends Factory
     }
 
     /**
+     * Indicate that the measurement type has a specific name.
+     */
+    public function named(string $name): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'name' => Str::squish($name),
+            'normalized_name' => MeasurementType::normalizeName($name),
+        ]);
+    }
+
+    /**
      * Indicate that the measurement type is the built-in Weight type.
      */
     public function weight(): static

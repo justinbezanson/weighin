@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\MeasurementDimension;
+use App\Models\MeasurementType;
 use App\UnitPreference;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -11,7 +11,7 @@ use Inertia\Response;
 class DashboardController extends Controller
 {
     /**
-     * Show the daily Weight entry form and the current day's recorded values.
+     * Show the daily entry form and the current day's recorded values.
      */
     public function __invoke(Request $request): Response
     {
@@ -20,19 +20,20 @@ class DashboardController extends Controller
         $today = now($timezone)->toDateString();
         $unitPreference = $user->unit_preference ?? UnitPreference::Metric;
 
-        $weightType = $user->measurementTypes()
-            ->where('dimension', MeasurementDimension::Weight)
-            ->where('is_builtin', true)
-            ->first();
+        $types = $user->measurementTypes()
+            ->active()
+            ->orderByDesc('is_builtin')
+            ->orderBy('id')
+            ->get();
 
         $entry = $user->measurementEntries()
             ->whereDate('measurement_date', $today)
             ->with('values')
             ->first();
 
-        $weightValue = $weightType === null
-            ? null
-            : $entry?->values->firstWhere('measurement_type_id', $weightType->id);
+        $valuesByType = $entry === null
+            ? collect()
+            : $entry->values->keyBy('measurement_type_id');
 
         $version = $entry === null ? 0 : $entry->version;
 
@@ -42,15 +43,22 @@ class DashboardController extends Controller
             'entry' => [
                 'measurement_date' => $today,
                 'version' => $version,
-                'weight' => $weightValue === null
-                    ? null
-                    : $unitPreference->formatWeightFromKilograms($weightValue->value),
             ],
-            'weight' => [
-                'available' => $weightType !== null,
-                'unit' => $unitPreference->weightSymbol(),
-                'max' => $unitPreference->maximumWeightInput(),
-            ],
+            'types' => $types->map(function (MeasurementType $type) use ($valuesByType, $unitPreference): array {
+                $value = $valuesByType->get($type->id);
+
+                return [
+                    'id' => $type->id,
+                    'name' => $type->name,
+                    'dimension' => $type->dimension,
+                    'is_builtin' => $type->is_builtin,
+                    'unit' => $unitPreference->unitSymbol($type->dimension),
+                    'max' => $unitPreference->maximumInput($type->dimension),
+                    'value' => $value === null
+                        ? null
+                        : $unitPreference->fromMetric($type->dimension, $value->value),
+                ];
+            })->values(),
         ]);
     }
 }

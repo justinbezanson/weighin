@@ -21,7 +21,7 @@ test('guests are redirected to the login page when submitting measurements', fun
     $this->post(route('measurements.store'), [
         'measurement_date' => '2026-12-09',
         'version' => 0,
-        'weight' => '72.3',
+        'values' => [1 => '72.3'],
     ])->assertRedirect(route('login'));
 });
 
@@ -34,7 +34,7 @@ test('unverified users are redirected to email verification from measurement pag
     $this->actingAs($user)->post(route('measurements.store'), [
         'measurement_date' => '2026-12-09',
         'version' => 0,
-        'weight' => '72.3',
+        'values' => [1 => '72.3'],
     ])->assertRedirect(route('verification.notice'));
 });
 
@@ -47,7 +47,7 @@ test('users with incomplete setup are redirected to setup from measurement pages
     $this->actingAs($user)->post(route('measurements.store'), [
         'measurement_date' => '2026-12-09',
         'version' => 0,
-        'weight' => '72.3',
+        'values' => [1 => '72.3'],
     ])->assertRedirect(route('setup.edit'));
 });
 
@@ -59,7 +59,7 @@ test('the dashboard defaults to today in the users timezone', function () {
         'unit_preference' => UnitPreference::Metric,
     ]);
 
-    weighInWeightTypeFor($user);
+    $weightType = weighInWeightTypeFor($user);
 
     $response = $this->actingAs($user)->get(route('dashboard'));
 
@@ -69,10 +69,14 @@ test('the dashboard defaults to today in the users timezone', function () {
         ->where('timezone', 'Pacific/Auckland')
         ->where('entry.measurement_date', '2026-12-10')
         ->where('entry.version', 0)
-        ->where('entry.weight', null)
-        ->where('weight.available', true)
-        ->where('weight.unit', 'kg')
-        ->where('weight.max', '500')
+        ->has('types', 1)
+        ->where('types.0.id', $weightType->id)
+        ->where('types.0.name', 'Weight')
+        ->where('types.0.dimension', 'weight')
+        ->where('types.0.is_builtin', true)
+        ->where('types.0.unit', 'kg')
+        ->where('types.0.max', '500')
+        ->where('types.0.value', null)
     );
 });
 
@@ -99,14 +103,54 @@ test('the dashboard preloads the current days weight in the users preferred unit
         ->component('Dashboard')
         ->where('entry.measurement_date', '2026-12-09')
         ->where('entry.version', 1)
-        ->where('entry.weight', $displayedWeight)
-        ->where('weight.unit', $unit)
-        ->where('weight.max', $maximum)
+        ->where('types.0.value', $displayedWeight)
+        ->where('types.0.unit', $unit)
+        ->where('types.0.max', $maximum)
     );
 })->with([
     'metric' => [UnitPreference::Metric, 'kg', '500', '70.0'],
     'imperial' => [UnitPreference::Imperial, 'lb', '1102.3', '154.3'],
 ]);
+
+test('the dashboard lists every active measurement type except archived ones', function () {
+    $this->travelTo('2026-12-09 09:00:00');
+
+    $user = User::factory()->create([
+        'timezone' => 'UTC',
+        'unit_preference' => UnitPreference::Imperial,
+    ]);
+
+    $weightType = weighInWeightTypeFor($user);
+    $waistType = MeasurementType::factory()->for($user)->named('Waist')->create();
+    MeasurementType::factory()->for($user)->named('Hips')->archived()->create();
+
+    $entry = MeasurementEntry::factory()->for($user)->onDate('2026-12-09')->create();
+
+    MeasurementValue::factory()
+        ->for($entry, 'entry')
+        ->for($weightType, 'measurementType')
+        ->create(['value' => '69.9893']);
+
+    MeasurementValue::factory()
+        ->for($entry, 'entry')
+        ->for($waistType, 'measurementType')
+        ->create(['value' => '101.6000']);
+
+    $response = $this->actingAs($user)->get(route('dashboard'));
+
+    $response->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->component('Dashboard')
+        ->has('types', 2)
+        ->where('types.0.name', 'Weight')
+        ->where('types.0.value', '154.3')
+        ->where('types.1.name', 'Waist')
+        ->where('types.1.dimension', 'length')
+        ->where('types.1.is_builtin', false)
+        ->where('types.1.unit', 'in')
+        ->where('types.1.max', '196.8')
+        ->where('types.1.value', '40.0')
+    );
+});
 
 test('the dashboard only preloads the authenticated users current day', function () {
     $this->travelTo('2026-12-09 09:00:00');
@@ -129,8 +173,23 @@ test('the dashboard only preloads the authenticated users current day', function
 
     $response->assertOk()->assertInertia(fn (Assert $page) => $page
         ->where('entry.measurement_date', '2026-12-09')
-        ->where('entry.weight', '90.0')
+        ->has('types', 1)
+        ->where('types.0.id', $otherWeightType->id)
+        ->where('types.0.value', '90.0')
     );
+});
+
+test('the dashboard renders safely when the account has no measurement types', function () {
+    $this->travelTo('2026-12-09 09:00:00');
+
+    $user = User::factory()->create(['timezone' => 'UTC']);
+
+    $this->actingAs($user)->get(route('dashboard'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Dashboard')
+            ->has('types', 0)
+        );
 });
 
 test('metric weight is stored as kilograms with four decimal places', function (string $input, string $storedValue) {
@@ -141,12 +200,12 @@ test('metric weight is stored as kilograms with four decimal places', function (
         'unit_preference' => UnitPreference::Metric,
     ]);
 
-    weighInWeightTypeFor($user);
+    $weightType = weighInWeightTypeFor($user);
 
     $response = $this->actingAs($user)->post(route('measurements.store'), [
         'measurement_date' => '2026-12-09',
         'version' => 0,
-        'weight' => $input,
+        'values' => [$weightType->id => $input],
     ]);
 
     $response
@@ -161,6 +220,7 @@ test('metric weight is stored as kilograms with four decimal places', function (
     $value = $entry->values()->sole();
 
     expect($value->value)->toBe($storedValue)
+        ->and($value->measurement_type_id)->toBe($weightType->id)
         ->and($entry->measurement_date->toDateString())->toBe('2026-12-09')
         ->and($entry->timezone)->toBe('UTC')
         ->and($entry->version)->toBe(1)
@@ -179,12 +239,12 @@ test('imperial weight is converted exactly to stored kilograms', function (strin
         'unit_preference' => UnitPreference::Imperial,
     ]);
 
-    weighInWeightTypeFor($user);
+    $weightType = weighInWeightTypeFor($user);
 
     $response = $this->actingAs($user)->post(route('measurements.store'), [
         'measurement_date' => '2026-12-09',
         'version' => 0,
-        'weight' => $input,
+        'values' => [$weightType->id => $input],
     ]);
 
     $response
@@ -199,6 +259,81 @@ test('imperial weight is converted exactly to stored kilograms', function (strin
     'safety boundary' => ['1102.3', '499.9949'],
 ]);
 
+test('custom length values are stored as centimetres with four decimal places', function (UnitPreference $preference, string $input, string $storedValue) {
+    $this->travelTo('2026-12-09 09:00:00');
+
+    $user = User::factory()->create([
+        'timezone' => 'UTC',
+        'unit_preference' => $preference,
+    ]);
+
+    $waistType = MeasurementType::factory()->for($user)->named('Waist')->create();
+
+    $response = $this->actingAs($user)->post(route('measurements.store'), [
+        'measurement_date' => '2026-12-09',
+        'version' => 0,
+        'values' => [$waistType->id => $input],
+    ]);
+
+    $response
+        ->assertRedirect(route('dashboard'))
+        ->assertSessionHasNoErrors();
+
+    $value = $user->measurementEntries()->sole()->values()->sole();
+
+    expect($value->value)->toBe($storedValue)
+        ->and($value->measurement_type_id)->toBe($waistType->id);
+})->with([
+    'metric' => [UnitPreference::Metric, '82.5', '82.5000'],
+    'imperial' => [UnitPreference::Imperial, '32.5', '82.5500'],
+    'imperial safety boundary' => [UnitPreference::Imperial, '196.8', '499.8720'],
+]);
+
+test('measurement values can be recorded together or individually', function () {
+    $this->travelTo('2026-12-09 09:00:00');
+
+    $user = User::factory()->create([
+        'timezone' => 'UTC',
+        'unit_preference' => UnitPreference::Metric,
+    ]);
+
+    $weightType = weighInWeightTypeFor($user);
+    $waistType = MeasurementType::factory()->for($user)->named('Waist')->create();
+    $hipsType = MeasurementType::factory()->for($user)->named('Hips')->create();
+
+    $this->actingAs($user)->post(route('measurements.store'), [
+        'measurement_date' => '2026-12-09',
+        'version' => 0,
+        'values' => [
+            $weightType->id => '72.3',
+            $waistType->id => '82.5',
+            $hipsType->id => '',
+        ],
+    ])->assertSessionHasNoErrors();
+
+    $entry = $user->measurementEntries()->sole();
+
+    expect($entry->version)->toBe(1)
+        ->and($entry->values()->count())->toBe(2);
+
+    $this->assertDatabaseHas('measurement_values', [
+        'measurement_entry_id' => $entry->id,
+        'measurement_type_id' => $weightType->id,
+        'value' => '72.3000',
+    ]);
+
+    $this->assertDatabaseHas('measurement_values', [
+        'measurement_entry_id' => $entry->id,
+        'measurement_type_id' => $waistType->id,
+        'value' => '82.5000',
+    ]);
+
+    $this->assertDatabaseMissing('measurement_values', [
+        'measurement_entry_id' => $entry->id,
+        'measurement_type_id' => $hipsType->id,
+    ]);
+});
+
 test('weight validation rejects invalid values without writing anything', function (UnitPreference $preference, string $weight, string $message) {
     $this->travelTo('2026-12-09 09:00:00');
 
@@ -207,50 +342,109 @@ test('weight validation rejects invalid values without writing anything', functi
         'unit_preference' => $preference,
     ]);
 
-    weighInWeightTypeFor($user);
+    $weightType = weighInWeightTypeFor($user);
 
     $response = $this->actingAs($user)
         ->from(route('dashboard'))
         ->post(route('measurements.store'), [
             'measurement_date' => '2026-12-09',
             'version' => 0,
-            'weight' => $weight,
+            'values' => [$weightType->id => $weight],
         ]);
 
     $response
         ->assertRedirect(route('dashboard'))
-        ->assertSessionHasErrors(['weight' => $message]);
+        ->assertSessionHasErrors(["values.{$weightType->id}" => $message]);
 
     $this->assertDatabaseCount('measurement_entries', 0);
     $this->assertDatabaseCount('measurement_values', 0);
 })->with([
-    'zero' => [UnitPreference::Metric, '0', 'Weight must be greater than zero.'],
-    'negative' => [UnitPreference::Metric, '-5', 'Weight must be greater than zero.'],
-    'two decimal places' => [UnitPreference::Metric, '72.35', 'Enter weight with at most one decimal place.'],
+    'zero' => [UnitPreference::Metric, '0', 'Measurement must be greater than zero.'],
+    'negative' => [UnitPreference::Metric, '-5', 'Measurement must be greater than zero.'],
+    'two decimal places' => [UnitPreference::Metric, '72.35', 'Enter a value with at most one decimal place.'],
     'above the metric limit' => [UnitPreference::Metric, '500.1', 'Weight must be 500 kg or less.'],
     'above the imperial limit' => [UnitPreference::Imperial, '1102.4', 'Weight must be 1102.3 lb or less.'],
-    'not a number' => [UnitPreference::Metric, 'heavy', 'Enter weight as a number.'],
+    'not a number' => [UnitPreference::Metric, 'heavy', 'Enter a number.'],
 ]);
 
-test('a new entry requires a weight', function () {
+test('custom length validation enforces the dimension limits', function (UnitPreference $preference, string $value, string $message) {
     $this->travelTo('2026-12-09 09:00:00');
 
-    $user = User::factory()->create(['timezone' => 'UTC']);
-    weighInWeightTypeFor($user);
+    $user = User::factory()->create([
+        'timezone' => 'UTC',
+        'unit_preference' => $preference,
+    ]);
+
+    $waistType = MeasurementType::factory()->for($user)->named('Waist')->create();
 
     $response = $this->actingAs($user)
         ->from(route('dashboard'))
         ->post(route('measurements.store'), [
             'measurement_date' => '2026-12-09',
             'version' => 0,
-            'weight' => '',
+            'values' => [$waistType->id => $value],
         ]);
 
     $response
         ->assertRedirect(route('dashboard'))
-        ->assertSessionHasErrors(['weight' => 'Enter a weight before saving measurements.']);
+        ->assertSessionHasErrors(["values.{$waistType->id}" => $message]);
 
     $this->assertDatabaseCount('measurement_entries', 0);
+    $this->assertDatabaseCount('measurement_values', 0);
+})->with([
+    'above the metric limit' => [UnitPreference::Metric, '500.1', 'Waist must be 500 cm or less.'],
+    'above the imperial limit' => [UnitPreference::Imperial, '196.9', 'Waist must be 196.8 in or less.'],
+]);
+
+test('a new entry requires at least one measurement value', function () {
+    $this->travelTo('2026-12-09 09:00:00');
+
+    $user = User::factory()->create(['timezone' => 'UTC']);
+    $weightType = weighInWeightTypeFor($user);
+
+    $response = $this->actingAs($user)
+        ->from(route('dashboard'))
+        ->post(route('measurements.store'), [
+            'measurement_date' => '2026-12-09',
+            'version' => 0,
+            'values' => [$weightType->id => ''],
+        ]);
+
+    $response
+        ->assertRedirect(route('dashboard'))
+        ->assertSessionHasErrors(['values' => 'Enter at least one measurement before saving.']);
+
+    $this->assertDatabaseCount('measurement_entries', 0);
+});
+
+test('measurement type ids outside the users active catalog are rejected', function () {
+    $this->travelTo('2026-12-09 09:00:00');
+
+    $user = User::factory()->create(['timezone' => 'UTC']);
+    $otherUser = User::factory()->create(['timezone' => 'UTC']);
+
+    weighInWeightTypeFor($user);
+    $otherWeightType = weighInWeightTypeFor($otherUser);
+    $archivedType = MeasurementType::factory()->for($user)->named('Hips')->archived()->create();
+
+    $this->actingAs($user)
+        ->post(route('measurements.store'), [
+            'measurement_date' => '2026-12-09',
+            'version' => 0,
+            'values' => [$otherWeightType->id => '72.3'],
+        ])
+        ->assertNotFound();
+
+    $this->actingAs($user)
+        ->post(route('measurements.store'), [
+            'measurement_date' => '2026-12-09',
+            'version' => 0,
+            'values' => [$archivedType->id => '72.3'],
+        ])
+        ->assertNotFound();
+
+    $this->assertDatabaseCount('measurement_entries', 0);
+    $this->assertDatabaseCount('measurement_values', 0);
 });
 
 test('future measurement dates are rejected', function () {
@@ -260,14 +454,14 @@ test('future measurement dates are rejected', function () {
         'timezone' => 'Pacific/Auckland',
         'unit_preference' => UnitPreference::Metric,
     ]);
-    weighInWeightTypeFor($user);
+    $weightType = weighInWeightTypeFor($user);
 
     $response = $this->actingAs($user)
         ->from(route('dashboard'))
         ->post(route('measurements.store'), [
             'measurement_date' => '2026-12-11',
             'version' => 0,
-            'weight' => '72.3',
+            'values' => [$weightType->id => '72.3'],
         ]);
 
     $response
@@ -277,7 +471,7 @@ test('future measurement dates are rejected', function () {
     $this->assertDatabaseCount('measurement_entries', 0);
 });
 
-test('submitting weight again for the same date updates the entry instead of duplicating it', function () {
+test('submitting measurements again for the same date updates the entry instead of duplicating it', function () {
     $this->travelTo('2026-12-09 09:00:00');
 
     $user = User::factory()->create([
@@ -297,7 +491,7 @@ test('submitting weight again for the same date updates the entry instead of dup
     $response = $this->actingAs($user)->post(route('measurements.store'), [
         'measurement_date' => '2026-12-09',
         'version' => 1,
-        'weight' => '71.2',
+        'values' => [$weightType->id => '71.2'],
     ]);
 
     $response
@@ -319,7 +513,45 @@ test('submitting weight again for the same date updates the entry instead of dup
         ->and($entry->values()->sole()->value)->toBe('71.2000');
 });
 
-test('clearing a preloaded weight leaves the stored value unchanged', function () {
+test('submitting one measurement leaves the other stored values unchanged', function () {
+    $this->travelTo('2026-12-09 09:00:00');
+
+    $user = User::factory()->create([
+        'timezone' => 'UTC',
+        'unit_preference' => UnitPreference::Metric,
+    ]);
+    $weightType = weighInWeightTypeFor($user);
+    $waistType = MeasurementType::factory()->for($user)->named('Waist')->create();
+
+    $entry = MeasurementEntry::factory()->for($user)->onDate('2026-12-09')->create();
+    $weightValue = MeasurementValue::factory()
+        ->for($entry, 'entry')
+        ->for($weightType, 'measurementType')
+        ->create(['value' => '70.0000']);
+    $waistValue = MeasurementValue::factory()
+        ->for($entry, 'entry')
+        ->for($waistType, 'measurementType')
+        ->create(['value' => '82.5000']);
+
+    $this->travelTo('2026-12-09 11:00:00');
+
+    $this->actingAs($user)->post(route('measurements.store'), [
+        'measurement_date' => '2026-12-09',
+        'version' => 1,
+        'values' => [$waistType->id => '83.1'],
+    ])->assertSessionHasNoErrors();
+
+    $entry->refresh();
+    $weightValue->refresh();
+    $waistValue->refresh();
+
+    expect($entry->version)->toBe(2)
+        ->and($weightValue->value)->toBe('70.0000')
+        ->and($weightValue->updated_at->toDateTimeString())->toBe('2026-12-09 09:00:00')
+        ->and($waistValue->value)->toBe('83.1000');
+});
+
+test('clearing a preloaded value leaves the stored value unchanged', function () {
     $this->travelTo('2026-12-09 09:00:00');
 
     $user = User::factory()->create([
@@ -339,7 +571,7 @@ test('clearing a preloaded weight leaves the stored value unchanged', function (
     $response = $this->actingAs($user)->post(route('measurements.store'), [
         'measurement_date' => '2026-12-09',
         'version' => 1,
-        'weight' => '',
+        'values' => [$weightType->id => ''],
     ]);
 
     $response
@@ -379,7 +611,7 @@ test('an unchanged rounded display value is not converted or written again', fun
     $response = $this->actingAs($user)->post(route('measurements.store'), [
         'measurement_date' => '2026-12-09',
         'version' => 1,
-        'weight' => $weight,
+        'values' => [$weightType->id => $weight],
     ]);
 
     $response
@@ -402,7 +634,7 @@ test('an unchanged rounded display value is not converted or written again', fun
     'imperial display' => [UnitPreference::Imperial, '154.3'],
 ]);
 
-test('stale submissions are rejected and the current value is preserved', function (int $submittedVersion) {
+test('stale submissions are rejected and the current values are preserved', function (int $submittedVersion) {
     $this->travelTo('2026-12-09 09:00:00');
 
     $user = User::factory()->create([
@@ -420,7 +652,7 @@ test('stale submissions are rejected and the current value is preserved', functi
     $response = $this->actingAs($user)->post(route('measurements.store'), [
         'measurement_date' => '2026-12-09',
         'version' => $submittedVersion,
-        'weight' => '99.9',
+        'values' => [$weightType->id => '99.9'],
     ]);
 
     $response
@@ -441,7 +673,7 @@ test('stale submissions are rejected and the current value is preserved', functi
         ->get(route('dashboard'))
         ->assertInertia(fn (Assert $page) => $page
             ->where('entry.version', 2)
-            ->where('entry.weight', '70.0')
+            ->where('types.0.value', '70.0')
         );
 })->with([
     'stale update' => [1],
@@ -474,7 +706,7 @@ test('entry and measurement type uniqueness is enforced by the database', functi
         ->toThrow(QueryException::class);
 });
 
-test('submitting weight only changes the authenticated users entry', function () {
+test('submitting measurements only changes the authenticated users entry', function () {
     $this->travelTo('2026-12-09 09:00:00');
 
     $user = User::factory()->create([
@@ -486,7 +718,7 @@ test('submitting weight only changes the authenticated users entry', function ()
         'unit_preference' => UnitPreference::Metric,
     ]);
 
-    weighInWeightTypeFor($user);
+    $weightType = weighInWeightTypeFor($user);
     $otherWeightType = weighInWeightTypeFor($otherUser);
 
     $otherEntry = MeasurementEntry::factory()->for($otherUser)->onDate('2026-12-09')->create();
@@ -498,7 +730,7 @@ test('submitting weight only changes the authenticated users entry', function ()
     $this->actingAs($user)->post(route('measurements.store'), [
         'measurement_date' => '2026-12-09',
         'version' => 0,
-        'weight' => '72.3',
+        'values' => [$weightType->id => '72.3'],
     ])->assertRedirect(route('dashboard'));
 
     $this->assertDatabaseHas('measurement_entries', [

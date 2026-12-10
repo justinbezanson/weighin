@@ -3,6 +3,7 @@
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\MeasurementEntryController;
+use App\Http\Controllers\MeasurementTypeController;
 use App\Http\Controllers\SetupController;
 use Illuminate\Support\Facades\Route;
 
@@ -15,7 +16,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
 Route::middleware(['auth', 'verified', 'setup.complete'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
-    Route::post('measurements', [MeasurementEntryController::class, 'store'])->name('measurements.store');
+
+    Route::get('measurements', [MeasurementTypeController::class, 'index'])
+        ->name('measurements.index');
+    Route::post('measurements/types', [MeasurementTypeController::class, 'store'])
+        ->name('measurements.types.store');
+    Route::post('measurements', [MeasurementEntryController::class, 'store'])
+        ->name('measurements.store');
 });
 
 require __DIR__.'/settings.php';

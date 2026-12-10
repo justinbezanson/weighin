@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, useForm } from '@inertiajs/vue3';
-import { Scale, TriangleAlert } from '@lucide/vue';
+import { Ruler, Scale, TriangleAlert } from '@lucide/vue';
 import { computed, watch } from 'vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
@@ -10,21 +10,26 @@ import { Spinner } from '@/components/ui/spinner';
 import { dashboard } from '@/routes';
 import { store } from '@/routes/measurements';
 
+type MeasurementType = {
+    id: number;
+    name: string;
+    dimension: 'weight' | 'length';
+    is_builtin: boolean;
+    unit: string;
+    max: string;
+    value: string | null;
+};
+
 type MeasurementEntry = {
     measurement_date: string;
     version: number;
-    weight: string | null;
 };
 
 const props = defineProps<{
     today: string;
     timezone: string;
     entry: MeasurementEntry;
-    weight: {
-        available: boolean;
-        unit: string;
-        max: string;
-    };
+    types: MeasurementType[];
 }>();
 
 defineOptions({
@@ -38,21 +43,28 @@ defineOptions({
     },
 });
 
-const initialWeight = computed(() => props.entry.weight ?? '');
+function initialValues(): Record<number, string> {
+    return Object.fromEntries(
+        props.types.map((type) => [type.id, type.value ?? '']),
+    );
+}
 
-const form = useForm({
+const form = useForm<{
+    measurement_date: string;
+    version: number;
+    values: Record<number, string>;
+}>({
     measurement_date: props.today,
     version: props.entry.version,
-    weight: initialWeight.value,
-    measurement: '',
+    values: initialValues(),
 });
 
 watch(
-    () => [props.today, props.entry.version, props.entry.weight] as const,
-    ([today, version, weight]) => {
+    () => [props.today, props.entry.version] as const,
+    ([today, version]) => {
         form.measurement_date = today;
         form.version = version;
-        form.weight = weight ?? '';
+        form.values = initialValues();
     },
 );
 
@@ -65,34 +77,49 @@ const formattedToday = computed(() =>
     }).format(new Date(`${props.today}T12:00:00`)),
 );
 
-const hasExistingWeight = computed(() => props.entry.weight !== null);
+const hasExistingValues = computed(() =>
+    props.types.some((type) => type.value !== null),
+);
 
-const isWeightChanged = computed(() => {
-    if (form.weight.trim() === '') {
+function errorFor(typeId: number): string | undefined {
+    return generalError(`values.${typeId}`);
+}
+
+function generalError(key: string): string | undefined {
+    return (form.errors as Record<string, string | undefined>)[key];
+}
+
+function isChanged(type: MeasurementType): boolean {
+    const value = form.values[type.id]?.trim() ?? '';
+
+    if (value === '') {
         return false;
     }
 
-    if (initialWeight.value === '') {
+    if (type.value === null) {
         return true;
     }
 
-    return Number(form.weight) !== Number(initialWeight.value);
-});
+    return Number(value) !== Number(type.value);
+}
 
 function submit(): void {
-    const payload: Record<string, string | number> = {
-        measurement_date: props.today,
-        version: props.entry.version,
-    };
+    const values: Record<number, string> = {};
 
-    if (isWeightChanged.value) {
-        payload.weight = form.weight;
+    for (const type of props.types) {
+        if (isChanged(type)) {
+            values[type.id] = form.values[type.id];
+        }
     }
 
-    form.transform(() => payload).post(store().url, {
+    form.transform(() => ({
+        measurement_date: props.today,
+        version: props.entry.version,
+        values,
+    })).post(store().url, {
         preserveScroll: true,
         onSuccess: () => {
-            form.weight = props.entry.weight ?? '';
+            form.values = initialValues();
         },
     });
 }
@@ -112,52 +139,78 @@ function submit(): void {
         </div>
 
         <section
-            v-if="weight.available"
+            v-if="types.length > 0"
             class="rounded-xl border border-border bg-card p-5 sm:p-6"
-            aria-labelledby="weight-heading"
+            aria-labelledby="measurements-heading"
         >
             <form class="space-y-5" novalidate @submit.prevent="submit">
-                <div class="flex items-start gap-3">
-                    <span
-                        class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
-                    >
-                        <Scale class="size-5" aria-hidden="true" />
-                    </span>
-                    <div class="space-y-1">
-                        <h2 id="weight-heading" class="font-medium">Weight</h2>
-                        <p class="text-sm text-muted-foreground">
-                            Enter one decimal place. Maximum {{ weight.max }}
-                            {{ weight.unit }}.
-                        </p>
-                    </div>
+                <div class="space-y-1">
+                    <h2 id="measurements-heading" class="font-medium">
+                        Record what you measured
+                    </h2>
+                    <p class="text-sm text-muted-foreground">
+                        Every measurement is optional, but save at least one
+                        value each day.
+                    </p>
                 </div>
 
-                <div class="grid gap-2">
-                    <Label for="weight">Weight ({{ weight.unit }})</Label>
-                    <Input
-                        id="weight"
-                        v-model="form.weight"
-                        type="number"
-                        inputmode="decimal"
-                        enterkeyhint="done"
-                        step="0.1"
-                        min="0.1"
-                        :max="weight.max"
-                        autocomplete="off"
-                        class="h-12 text-base md:h-10 md:text-sm"
-                        :aria-invalid="Boolean(form.errors.weight)"
-                        aria-describedby="weight-help weight-error"
-                    />
-                    <p id="weight-help" class="text-xs text-muted-foreground">
-                        Positive values with up to one decimal place.
-                    </p>
-                    <div id="weight-error" aria-live="polite">
-                        <InputError :message="form.errors.weight" />
+                <div class="grid gap-5 sm:grid-cols-2">
+                    <div
+                        v-for="type in types"
+                        :key="type.id"
+                        class="grid content-start gap-2"
+                    >
+                        <div class="flex items-center gap-2">
+                            <span
+                                class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
+                            >
+                                <Scale
+                                    v-if="type.dimension === 'weight'"
+                                    class="size-4"
+                                    aria-hidden="true"
+                                />
+                                <Ruler
+                                    v-else
+                                    class="size-4"
+                                    aria-hidden="true"
+                                />
+                            </span>
+                            <Label :for="`measurement-${type.id}`">
+                                {{ type.name }} ({{ type.unit }})
+                            </Label>
+                        </div>
+                        <Input
+                            :id="`measurement-${type.id}`"
+                            v-model="form.values[type.id]"
+                            type="number"
+                            inputmode="decimal"
+                            enterkeyhint="done"
+                            step="0.1"
+                            min="0.1"
+                            :max="type.max"
+                            autocomplete="off"
+                            class="h-12 text-base md:h-10 md:text-sm"
+                            :aria-invalid="Boolean(errorFor(type.id))"
+                            :aria-describedby="`measurement-help-${type.id} measurement-error-${type.id}`"
+                        />
+                        <p
+                            :id="`measurement-help-${type.id}`"
+                            class="text-xs text-muted-foreground"
+                        >
+                            Positive values with up to one decimal place.
+                            Maximum {{ type.max }} {{ type.unit }}.
+                        </p>
+                        <div
+                            :id="`measurement-error-${type.id}`"
+                            aria-live="polite"
+                        >
+                            <InputError :message="errorFor(type.id)" />
+                        </div>
                     </div>
                 </div>
 
                 <div
-                    v-if="hasExistingWeight"
+                    v-if="hasExistingValues"
                     class="flex gap-3 rounded-lg border border-amber-300/70 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100"
                     role="status"
                 >
@@ -166,18 +219,26 @@ function submit(): void {
                         aria-hidden="true"
                     />
                     <p>
-                        Saving replaces your stored Weight for
-                        {{ formattedToday }}. Clearing the field keeps the
-                        stored value unchanged.
+                        Saving replaces the values you change for
+                        {{ formattedToday }}. Clearing a field keeps its stored
+                        value unchanged.
                     </p>
                 </div>
 
                 <div
-                    v-if="form.errors.measurement"
+                    v-if="generalError('values')"
                     class="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
                     role="alert"
                 >
-                    {{ form.errors.measurement }}
+                    {{ generalError('values') }}
+                </div>
+
+                <div
+                    v-if="generalError('measurement')"
+                    class="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+                    role="alert"
+                >
+                    {{ generalError('measurement') }}
                 </div>
 
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -189,7 +250,7 @@ function submit(): void {
                     >
                         <Spinner v-if="form.processing" />
                         {{
-                            hasExistingWeight
+                            hasExistingValues
                                 ? 'Update measurements'
                                 : 'Save measurements'
                         }}
@@ -210,8 +271,8 @@ function submit(): void {
             class="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground sm:p-6"
             role="status"
         >
-            Weight is not available for this account yet. Complete setup or
-            check your measurement settings.
+            No measurements are available for this account yet. Complete setup
+            or add a measurement type.
         </section>
     </div>
 </template>
