@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
-import { LayoutGrid, Settings } from '@lucide/vue';
+import { LayoutGrid, Ruler, Settings } from '@lucide/vue';
 import { useCurrentUrl } from '@/composables/useCurrentUrl';
 import { dashboard } from '@/routes';
+import { index as measurements } from '@/routes/measurements';
 import { edit as editProfile } from '@/routes/profile';
 import type { NavItem } from '@/types';
 
@@ -11,6 +12,11 @@ const items: NavItem[] = [
         title: 'Dashboard',
         href: dashboard(),
         icon: LayoutGrid,
+    },
+    {
+        title: 'Measurements',
+        href: measurements(),
+        icon: Ruler,
     },
     {
         title: 'Settings',

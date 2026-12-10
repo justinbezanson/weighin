@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests;
 
-use App\UnitPreference;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreMeasurementEntryRequest extends FormRequest
@@ -23,7 +22,6 @@ class StoreMeasurementEntryRequest extends FormRequest
     public function rules(): array
     {
         $user = $this->user();
-        $unitPreference = $user->unit_preference ?? UnitPreference::Metric;
         $today = now($user->timezone ?? config('app.timezone'))->toDateString();
 
         return [
@@ -33,13 +31,8 @@ class StoreMeasurementEntryRequest extends FormRequest
                 'before_or_equal:'.$today,
             ],
             'version' => ['required', 'integer', 'min:0'],
-            'weight' => [
-                'nullable',
-                'numeric',
-                'gt:0',
-                'decimal:0,1',
-                'max:'.$unitPreference->maximumWeightInput(),
-            ],
+            'values' => ['array'],
+            'values.*' => ['nullable', 'numeric', 'gt:0', 'decimal:0,1'],
         ];
     }
 
@@ -50,18 +43,12 @@ class StoreMeasurementEntryRequest extends FormRequest
      */
     public function messages(): array
     {
-        $unitPreference = $this->user()->unit_preference ?? UnitPreference::Metric;
-
         return [
             'measurement_date.before_or_equal' => __('Measurement date cannot be in the future.'),
             'measurement_date.date_format' => __('Enter a valid measurement date.'),
-            'weight.decimal' => __('Enter weight with at most one decimal place.'),
-            'weight.gt' => __('Weight must be greater than zero.'),
-            'weight.max' => __('Weight must be :maximum :unit or less.', [
-                'maximum' => $unitPreference->maximumWeightInput(),
-                'unit' => $unitPreference->weightSymbol(),
-            ]),
-            'weight.numeric' => __('Enter weight as a number.'),
+            'values.*.decimal' => __('Enter a value with at most one decimal place.'),
+            'values.*.gt' => __('Measurement must be greater than zero.'),
+            'values.*.numeric' => __('Enter a number.'),
         ];
     }
 

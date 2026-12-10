@@ -9,7 +9,11 @@ enum UnitPreference: string
 
     private const KILOGRAMS_PER_POUND = 0.45359237;
 
+    private const CENTIMETRES_PER_INCH = 2.54;
+
     private const MAXIMUM_KILOGRAMS = 500;
+
+    private const MAXIMUM_CENTIMETRES = 500;
 
     /**
      * Get the human-readable label for the unit preference.
@@ -23,58 +27,87 @@ enum UnitPreference: string
     }
 
     /**
-     * Get the symbol used for weight in the unit preference.
+     * Get the input and display symbol for a measurement dimension.
      */
-    public function weightSymbol(): string
+    public function unitSymbol(MeasurementDimension $dimension): string
     {
-        return match ($this) {
-            self::Metric => 'kg',
-            self::Imperial => 'lb',
+        return match ($dimension) {
+            MeasurementDimension::Weight => match ($this) {
+                self::Metric => 'kg',
+                self::Imperial => 'lb',
+            },
+            MeasurementDimension::Length => match ($this) {
+                self::Metric => 'cm',
+                self::Imperial => 'in',
+            },
         };
     }
 
     /**
-     * Get the largest weight accepted as input in the unit preference.
+     * Get the largest input accepted in the unit preference for a dimension.
      */
-    public function maximumWeightInput(): string
+    public function maximumInput(MeasurementDimension $dimension): string
     {
-        return match ($this) {
-            self::Metric => (string) self::MAXIMUM_KILOGRAMS,
-            self::Imperial => '1102.3',
+        return match ($dimension) {
+            MeasurementDimension::Weight => match ($this) {
+                self::Metric => (string) self::MAXIMUM_KILOGRAMS,
+                self::Imperial => '1102.3',
+            },
+            MeasurementDimension::Length => match ($this) {
+                self::Metric => (string) self::MAXIMUM_CENTIMETRES,
+                self::Imperial => '196.8',
+            },
         };
     }
 
     /**
-     * Get the largest weight accepted in stored kilograms.
+     * Get the largest accepted value in stored metric units for a dimension.
      */
-    public function maximumWeightKilograms(): string
+    public function maximumMetric(MeasurementDimension $dimension): string
     {
-        return number_format(self::MAXIMUM_KILOGRAMS, 4, '.', '');
+        $maximum = match ($dimension) {
+            MeasurementDimension::Weight => self::MAXIMUM_KILOGRAMS,
+            MeasurementDimension::Length => self::MAXIMUM_CENTIMETRES,
+        };
+
+        return number_format($maximum, 4, '.', '');
     }
 
     /**
-     * Convert a weight entered in the unit preference to stored kilograms.
+     * Convert an input value to stored metric units for a dimension.
      */
-    public function convertWeightToKilograms(string $weight): string
+    public function toMetric(MeasurementDimension $dimension, string $value): string
     {
-        $kilograms = match ($this) {
-            self::Metric => (float) $weight,
-            self::Imperial => (float) $weight * self::KILOGRAMS_PER_POUND,
+        $metric = match ($dimension) {
+            MeasurementDimension::Weight => match ($this) {
+                self::Metric => (float) $value,
+                self::Imperial => (float) $value * self::KILOGRAMS_PER_POUND,
+            },
+            MeasurementDimension::Length => match ($this) {
+                self::Metric => (float) $value,
+                self::Imperial => (float) $value * self::CENTIMETRES_PER_INCH,
+            },
         };
 
-        return number_format(round($kilograms, 4), 4, '.', '');
+        return number_format(round($metric, 4), 4, '.', '');
     }
 
     /**
-     * Format stored kilograms as a one-decimal weight in the unit preference.
+     * Format a stored metric value as a one-decimal display value.
      */
-    public function formatWeightFromKilograms(string $kilograms): string
+    public function fromMetric(MeasurementDimension $dimension, string $metric): string
     {
-        $weight = match ($this) {
-            self::Metric => (float) $kilograms,
-            self::Imperial => (float) $kilograms / self::KILOGRAMS_PER_POUND,
+        $value = match ($dimension) {
+            MeasurementDimension::Weight => match ($this) {
+                self::Metric => (float) $metric,
+                self::Imperial => (float) $metric / self::KILOGRAMS_PER_POUND,
+            },
+            MeasurementDimension::Length => match ($this) {
+                self::Metric => (float) $metric,
+                self::Imperial => (float) $metric / self::CENTIMETRES_PER_INCH,
+            },
         };
 
-        return number_format(round($weight, 1), 1, '.', '');
+        return number_format(round($value, 1), 1, '.', '');
     }
 }

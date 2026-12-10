@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Actions\RecordWeight;
+use App\Actions\RecordMeasurements;
 use App\Http\Requests\StoreMeasurementEntryRequest;
-use App\MeasurementDimension;
 use App\MeasurementSaveStatus;
+use App\Models\MeasurementType;
 use App\UnitPreference;
 use Illuminate\Http\RedirectResponse;
 use Inertia\Inertia;
@@ -13,26 +13,49 @@ use Inertia\Inertia;
 class MeasurementEntryController extends Controller
 {
     /**
-     * Create or update the user's Weight value for a measurement date.
+     * Create or update the user's measurement values for a measurement date.
      */
     public function store(
         StoreMeasurementEntryRequest $request,
-        RecordWeight $recordWeight,
+        RecordMeasurements $recordMeasurements,
     ): RedirectResponse {
         $user = $request->user();
-
-        $weightType = $user->measurementTypes()
-            ->where('dimension', MeasurementDimension::Weight)
-            ->where('is_builtin', true)
-            ->firstOrFail();
-
         $validated = $request->validated();
 
-        $status = $recordWeight->handle(
+        $submittedValues = $validated['values'] ?? [];
+        $typeIds = collect(array_keys($submittedValues))
+            ->map(fn (int|string $typeId): int => (int) $typeId)
+            ->unique()
+            ->values();
+
+        $types = $user->measurementTypes()
+            ->active()
+            ->whereKey($typeIds)
+            ->get()
+            ->keyBy('id');
+
+        abort_if($types->count() !== $typeIds->count(), 404);
+
+        $values = [];
+
+        foreach ($submittedValues as $typeId => $value) {
+            /** @var MeasurementType|null $type */
+            $type = $types->get((int) $typeId);
+
+            if ($type === null) {
+                abort(404);
+            }
+
+            $values[$type->id] = [
+                'type' => $type,
+                'value' => $value,
+            ];
+        }
+
+        $status = $recordMeasurements->handle(
             $user,
-            $weightType,
             $validated['measurement_date'],
-            $validated['weight'] ?? null,
+            $values,
             (int) $validated['version'],
             $user->unit_preference ?? UnitPreference::Metric,
         );
