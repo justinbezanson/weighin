@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
@@ -52,6 +53,16 @@ class MeasurementType extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Get the values recorded for the measurement type.
+     *
+     * @return HasMany<MeasurementValue, $this>
+     */
+    public function values(): HasMany
+    {
+        return $this->hasMany(MeasurementValue::class);
     }
 
     /**
