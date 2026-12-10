@@ -18,7 +18,10 @@ return new class extends Migration
             $table->decimal('value', 12, 4);
             $table->timestamps();
 
-            $table->unique(['measurement_entry_id', 'measurement_type_id']);
+            $table->unique(
+                ['measurement_entry_id', 'measurement_type_id'],
+                'measurement_values_entry_type_unique',
+            );
         });
     }
 
