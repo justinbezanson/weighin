@@ -66,6 +66,16 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     }
 
     /**
+     * Get the measurement entries owned by the user.
+     *
+     * @return HasMany<MeasurementEntry, $this>
+     */
+    public function measurementEntries(): HasMany
+    {
+        return $this->hasMany(MeasurementEntry::class);
+    }
+
+    /**
      * Determine whether the user has completed setup.
      */
     public function hasCompletedSetup(): bool
