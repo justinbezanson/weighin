@@ -23,6 +23,10 @@ Route::middleware(['auth', 'verified', 'setup.complete'])->group(function () {
         ->name('measurements.types.store');
     Route::post('measurements', [MeasurementEntryController::class, 'store'])
         ->name('measurements.store');
+    Route::delete('measurements/entry', [MeasurementEntryController::class, 'destroy'])
+        ->name('measurements.entries.destroy');
+    Route::delete('measurements/{type}/value', [MeasurementEntryController::class, 'destroyValue'])
+        ->name('measurements.values.destroy');
 });
 
 require __DIR__.'/settings.php';
