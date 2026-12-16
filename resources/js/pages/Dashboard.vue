@@ -136,8 +136,16 @@ function generalError(key: string): string | undefined {
     return (form.errors as Record<string, string | undefined>)[key];
 }
 
+function normalizedValue(value: string | number | null | undefined): string {
+    if (value === null || value === undefined) {
+        return '';
+    }
+
+    return String(value).trim();
+}
+
 function isChanged(type: MeasurementType): boolean {
-    const value = form.values[type.id]?.trim() ?? '';
+    const value = normalizedValue(form.values[type.id]);
 
     if (value === '') {
         return false;
@@ -175,7 +183,7 @@ function submit(): void {
 
     for (const type of props.types) {
         if (isChanged(type)) {
-            values[type.id] = form.values[type.id];
+            values[type.id] = normalizedValue(form.values[type.id]);
         }
     }
 
@@ -229,7 +237,9 @@ function deleteDay(): void {
     <Head title="Dashboard" />
 
     <div class="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
-        <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div
+            class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
+        >
             <div class="space-y-1">
                 <h1 class="text-2xl font-semibold tracking-tight">
                     {{ isToday ? "Today's measurement" : 'Measurement entry' }}
@@ -402,8 +412,12 @@ function deleteDay(): void {
                     {{ generalError('measurement') }}
                 </div>
 
-                <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <div
+                    class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                    <div
+                        class="flex flex-col gap-3 sm:flex-row sm:items-center"
+                    >
                         <Button
                             type="submit"
                             size="lg"
@@ -451,7 +465,11 @@ function deleteDay(): void {
 
         <Dialog
             :open="pendingValueDelete !== null"
-            @update:open="(open) => { if (!open) pendingValueDelete = null; }"
+            @update:open="
+                (open) => {
+                    if (!open) pendingValueDelete = null;
+                }
+            "
         >
             <DialogContent>
                 <DialogHeader class="space-y-3">
@@ -489,7 +507,8 @@ function deleteDay(): void {
                 <DialogHeader class="space-y-3">
                     <DialogTitle>Delete this measurement day?</DialogTitle>
                     <DialogDescription>
-                        This will permanently remove all measurements recorded on
+                        This will permanently remove all measurements recorded
+                        on
                         <span class="font-medium text-foreground">{{
                             formattedSelectedDate
                         }}</span

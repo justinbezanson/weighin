@@ -91,7 +91,6 @@ class MeasurementEntryController extends Controller
                 MeasurementSaveStatus::Created => __('Measurements saved.'),
                 MeasurementSaveStatus::Updated => __('Measurements updated.'),
                 MeasurementSaveStatus::Unchanged => __('No changes to save.'),
-                default => __('Measurements saved.'),
             },
         ]);
 

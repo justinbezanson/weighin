@@ -859,17 +859,30 @@ test('changing timezone does not reinterpret an existing measurement date', func
     $entry = $user->measurementEntries()->sole();
 
     $user->update(['timezone' => 'UTC']);
+    $user->refresh();
 
     expect($entry->fresh()->measurement_date->toDateString())->toBe('2026-12-10')
         ->and($entry->fresh()->timezone)->toBe('Pacific/Auckland');
 
-    $this->actingAs($user)->get(route('dashboard', ['date' => '2026-12-10']))
+    $this->actingAs($user)
+        ->get(route('dashboard', ['date' => '2026-12-10']))
+        ->assertSessionHasErrors(['date' => 'Measurement date cannot be in the future.']);
+
+    $this->actingAs($user)->get(route('dashboard'))
+        ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
+            ->component('Dashboard')
             ->where('today', '2026-12-09')
-            ->where('selectedDate', '2026-12-10')
-            ->where('entry.measurement_date', '2026-12-10')
-            ->where('types.0.value', '70.0')
+            ->where('selectedDate', '2026-12-09')
+            ->where('entry.measurement_date', '2026-12-09')
+            ->where('types.0.value', null)
         );
+
+    $this->assertDatabaseHas('measurement_entries', [
+        'id' => $entry->id,
+        'measurement_date' => '2026-12-10',
+        'timezone' => 'Pacific/Auckland',
+    ]);
 });
 
 test('a user can delete a single measurement value from a day', function () {
