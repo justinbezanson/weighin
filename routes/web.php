@@ -21,6 +21,14 @@ Route::middleware(['auth', 'verified', 'setup.complete'])->group(function () {
         ->name('measurements.index');
     Route::post('measurements/types', [MeasurementTypeController::class, 'store'])
         ->name('measurements.types.store');
+    Route::patch('measurements/types/{type}', [MeasurementTypeController::class, 'update'])
+        ->name('measurements.types.update');
+    Route::post('measurements/types/{type}/archive', [MeasurementTypeController::class, 'archive'])
+        ->name('measurements.types.archive');
+    Route::post('measurements/types/{type}/restore', [MeasurementTypeController::class, 'restore'])
+        ->name('measurements.types.restore');
+    Route::delete('measurements/types/{type}', [MeasurementTypeController::class, 'destroy'])
+        ->name('measurements.types.destroy');
     Route::post('measurements', [MeasurementEntryController::class, 'store'])
         ->name('measurements.store');
     Route::delete('measurements/entry', [MeasurementEntryController::class, 'destroy'])
