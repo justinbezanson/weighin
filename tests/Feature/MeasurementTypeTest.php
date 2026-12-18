@@ -36,7 +36,7 @@ test('users with incomplete setup are redirected to setup from measurements', fu
     ])->assertRedirect(route('setup.edit'));
 });
 
-test('the measurements page lists active types for the authenticated user', function () {
+test('the measurements page lists active and archived types for the authenticated user', function () {
     $user = User::factory()->create([
         'unit_preference' => UnitPreference::Imperial,
     ]);
@@ -44,24 +44,29 @@ test('the measurements page lists active types for the authenticated user', func
 
     $weightType = MeasurementType::factory()->for($user)->weight()->create();
     $waistType = MeasurementType::factory()->for($user)->named('Waist')->create();
-    MeasurementType::factory()->for($user)->named('Hips')->archived()->create();
+    $hipsType = MeasurementType::factory()->for($user)->named('Hips')->archived()->create();
     MeasurementType::factory()->for($otherUser)->named('Chest')->create();
 
     $this->actingAs($user)->get(route('measurements.index'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('Measurements')
-            ->has('types', 2)
+            ->has('types', 3)
             ->where('types.0.id', $weightType->id)
             ->where('types.0.name', 'Weight')
             ->where('types.0.dimension', 'weight')
             ->where('types.0.is_builtin', true)
+            ->where('types.0.is_archived', false)
             ->where('types.0.unit', 'lb')
             ->where('types.1.id', $waistType->id)
             ->where('types.1.name', 'Waist')
             ->where('types.1.dimension', 'length')
             ->where('types.1.is_builtin', false)
+            ->where('types.1.is_archived', false)
             ->where('types.1.unit', 'in')
+            ->where('types.2.id', $hipsType->id)
+            ->where('types.2.name', 'Hips')
+            ->where('types.2.is_archived', true)
         );
 });
 
